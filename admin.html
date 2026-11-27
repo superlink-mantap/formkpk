@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin Form Absensi</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#f3f6fc;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1f2a44;padding:12px}
+  main{max-width:560px;margin:0 auto}
+  [hidden]{display:none!important}
+  .card{background:#fff;border-radius:18px;padding:18px;margin-bottom:12px;box-shadow:0 4px 18px rgba(30,60,120,.08)}
+  h1{font-size:19px;margin:6px 4px 14px}h2{font-size:15px;margin:0 0 4px}
+  label{display:block;font-weight:600;font-size:14px;margin:12px 0 6px}
+  label.cek{display:flex;gap:8px;align-items:center}
+  input:not([type=checkbox]),textarea,select{width:100%;padding:11px;font:inherit;font-size:16px;border:1px solid #d5dcec;border-radius:12px;background:#fff}
+  textarea{resize:vertical}
+  button{background:#e6edfb;color:#0b4fb3;border:0;font:inherit;font-weight:700;font-size:14px;padding:11px 14px;border-radius:12px}
+  button:disabled{opacity:.6}
+  .utama{width:100%;background:#2f7be5;color:#fff;font-size:16px;margin-top:14px;padding:14px}
+  .aksi{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+  .hapus{background:#fdeaea;color:#d62828}
+  .note{color:#6b768f;font-size:13px;margin:6px 0 0}
+  #msg{position:sticky;bottom:10px;padding:12px;border-radius:12px;font-size:14px;font-weight:600}
+  #msg:empty{display:none}
+  .ok{background:#e3f5e8;color:#1b8a3a}.err{background:#fdeaea;color:#d62828}
+</style>
+</head>
+<body>
+<main>
+  <h1>⚙️ Admin Form Absensi</h1>
+
+  <form class="card" id="login">
+    <label for="pass">Password admin</label>
+    <input type="password" id="pass" autocomplete="current-password" required>
+    <button class="utama" id="btnLogin">Masuk</button>
+  </form>
+
+  <div id="editor" hidden>
+    <div class="card">
+      <label for="judul">Judul</label><textarea id="judul" rows="3"></textarea>
+      <label for="tanggal">Tanggal</label><input id="tanggal">
+      <label for="keterangan">Keterangan (opsional)</label><textarea id="keterangan" rows="2"></textarea>
+      <label class="cek"><input type="checkbox" id="aktif"> Terima absensi (hilangkan centang untuk menutup)</label>
+    </div>
+
+    <div class="card">
+      <h2>Daftar nama</h2>
+      <p class="note">Satu nama per baris. Mengubahnya akan menulis ulang kolom A sheet "Peserta".</p>
+      <textarea id="names" rows="8" aria-label="Daftar nama"></textarea>
+    </div>
+
+    <div class="card">
+      <h2>Pertanyaan tambahan</h2>
+      <p class="note">Nama dan Foto bukti selalu ada. Mengganti judul pertanyaan akan membuat kolom baru di sheet "Data".</p>
+    </div>
+    <div id="list"></div>
+    <button type="button" id="btnAdd">＋ Tambah pertanyaan</button>
+    <button type="button" class="utama" id="btnSave">Simpan perubahan</button>
+  </div>
+  <div id="msg" role="status"></div>
+</main>
+
+<script>
+// ====== ISI URL WEB APP APPS SCRIPT (sama dengan di index.html) ======
+const API_URL = 'https://script.google.com/macros/s/XXXXXXXX/exec';
+
+const $ = id => document.getElementById(id);
+let password = '', fields = [], dirty = false;
+
+function msg(t, ok) { $('msg').textContent = t; $('msg').className = ok ? 'ok' : 'err'; }
+
+async function api(body) {
+  const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, password }) });
+  const d = await r.json();
+  if (!d.ok) throw new Error(d.error);
+  return d;
+}
+
+function el(tag, props, ...kids) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+}
+
+function draw() {
+  $('list').replaceChildren(...fields.map((f, i) => {
+    const opsi = el('div', { hidden: f.type !== 'select' },
+      el('label', { textContent: 'Pilihan (satu per baris)' }),
+      el('textarea', { rows: 3, value: f.options.join('\n'), oninput: e => { f.options = e.target.value.split('\n'); } }));
+    const tipe = el('select', { onchange: e => { f.type = e.target.value; opsi.hidden = f.type !== 'select'; } },
+      new Option('Jawaban singkat', 'text'), new Option('Paragraf', 'textarea'),
+      new Option('Angka', 'number'), new Option('Pilihan dropdown', 'select'));
+    tipe.value = f.type;
+    const pindah = n => { [fields[i], fields[i + n]] = [fields[i + n], fields[i]]; dirty = true; draw(); };
+    return el('div', { className: 'card' },
+      el('label', { textContent: 'Pertanyaan ' + (i + 1) }),
+      el('input', { value: f.label, placeholder: 'Contoh: Asal Dojo', oninput: e => { f.label = e.target.value; } }),
+      el('label', { textContent: 'Jenis jawaban' }), tipe, opsi,
+      el('label', { className: 'cek' }, el('input', { type: 'checkbox', checked: f.required, onchange: e => { f.required = e.target.checked; } }), 'Wajib diisi'),
+      el('div', { className: 'aksi' },
+        el('button', { type: 'button', textContent: '↑', ariaLabel: 'Naikkan', disabled: i === 0, onclick: () => pindah(-1) }),
+        el('button', { type: 'button', textContent: '↓', ariaLabel: 'Turunkan', disabled: i === fields.length - 1, onclick: () => pindah(1) }),
+        el('button', { type: 'button', className: 'hapus', textContent: 'Hapus', onclick: () => { if (confirm('Hapus pertanyaan ini?')) { fields.splice(i, 1); dirty = true; draw(); } } })));
+  }));
+}
+
+$('login').onsubmit = async e => {
+  e.preventDefault();
+  password = $('pass').value;
+  $('btnLogin').disabled = true; msg('Memuat...', true);
+  try {
+    const d = await api({ action: 'adminLoad' });
+    for (const k of ['judul', 'tanggal', 'keterangan']) $(k).value = d.config[k] || '';
+    $('aktif').checked = d.config.aktif;
+    $('names').value = d.names.join('\n');
+    fields = d.config.fields;
+    draw();
+    $('login').hidden = true; $('editor').hidden = false; msg('');
+  } catch (err) { msg('Gagal masuk: ' + err.message); }
+  $('btnLogin').disabled = false;
+};
+
+$('btnAdd').onclick = () => {
+  fields.push({ id: 'f' + Date.now().toString(36), label: '', type: 'text', required: false, options: [] });
+  dirty = true; draw();
+};
+
+$('editor').addEventListener('input', () => { dirty = true; });
+window.onbeforeunload = e => { if (dirty) e.preventDefault(); };
+
+$('btnSave').onclick = async () => {
+  $('btnSave').disabled = true; msg('Menyimpan...', true);
+  try {
+    await api({
+      action: 'adminSave',
+      names: $('names').value.split('\n'),
+      config: { judul: $('judul').value, tanggal: $('tanggal').value, keterangan: $('keterangan').value, aktif: $('aktif').checked, fields }
+    });
+    dirty = false; msg('✅ Tersimpan. Muat ulang halaman absen untuk melihat hasilnya.', true);
+  } catch (err) { msg('Gagal menyimpan: ' + err.message); }
+  $('btnSave').disabled = false;
+};
+</script>
+</body>
+</html>
