@@ -11,6 +11,9 @@
   h1{font-size:17px;line-height:1.4;margin:0 0 18px}
   label{display:block;font-weight:600;margin:16px 0 8px}
   label b{color:#d62828}
+  input:not([type=file]),textarea,select{font-family:inherit}
+  #extra input,#extra textarea{width:100%;padding:14px;font-size:16px;border:1px solid #d5dcec;border-radius:16px;background:#fff}
+  #desc{margin:0;color:#6b768f;font-size:14px;white-space:pre-line}
   select{width:100%;padding:14px;font-size:16px;border:1px solid #d5dcec;border-radius:16px;background:#fff}
   .preview{height:190px;border:2px dashed #c3cde4;border-radius:16px;background:#f3f6fc;display:flex;align-items:center;justify-content:center;color:#6b768f;overflow:hidden}
   .preview img{width:100%;height:100%;object-fit:contain}
@@ -48,12 +51,15 @@
 </head>
 <body>
 <div class="card">
-  <h1>Absensi Kegiatan Kejuaraan Nasional Karate-DO Gojukai Seri 1 Piala Kajati Jawa Timur Tahun 2026 <span style="display:block;margin-top:6px;font-size:14px;font-weight:600;color:#2f7be5">(Sabtu, 28 November 2026)</span></h1>
+  <h1><span id="judul">Absensi Kegiatan Kejuaraan Nasional Karate-DO Gojukai Seri 1 Piala Kajati Jawa Timur Tahun 2026</span> <span id="tanggal" style="display:block;margin-top:6px;font-size:14px;font-weight:600;color:#2f7be5">(Sabtu, 28 November 2026)</span></h1>
+  <p id="desc"></p>
 
   <label>Nama <b>*</b></label>
   <select id="nama"><option value="">Memuat daftar nama...</option></select>
 
-  <label>Foto Selfie <b>*</b></label>
+  <div id="extra"></div>
+
+  <label>Foto bukti <b>*</b></label>
   <div class="preview" id="preview">Belum ada foto</div>
   <input type="file" id="file" accept="image/*" capture="environment" hidden>
   <div class="btns">
@@ -79,28 +85,58 @@
 
 <script>
 // ====== ISI URL WEB APP APPS SCRIPT (hasil Deploy, berakhiran /exec) ======
-const API_URL = 'https://script.google.com/macros/s/AKfycbxKGz3zArOrD6kDIlEGrN4wSroBNQy1R7hUXaetTr1-r3nQdSVGcy5qPuuAEf2h6TkX/exec';
+const API_URL = 'https://script.google.com/macros/s/XXXXXXXX/exec';
 
 const $ = id => document.getElementById(id);
 let fotoData = null, alamat = '', maps = '';
 
 function msg(t, ok) { $('msg').textContent = t; $('msg').className = ok ? 'ok' : 'err'; }
 
-// Muat nama dari spreadsheet (daftar tersimpan ditampilkan dulu agar cepat)
-let namesShown = '';
-function showNames(names) {
-  const key = JSON.stringify(names);
-  if (key === namesShown) return;
-  namesShown = key;
+// Muat judul, pertanyaan, dan daftar nama (versi tersimpan ditampilkan dulu agar cepat)
+let shown = '', fields = [], aktif = true;
+function showForm(d) {
+  const key = JSON.stringify(d);
+  if (key === shown) return;
+  shown = key;
   const sel = $('nama'), picked = sel.value;
-  sel.replaceChildren(new Option('-- Pilih nama --', ''), ...names.map(n => new Option(n, n)));
-  sel.value = names.map(String).includes(picked) ? picked : '';
+  sel.replaceChildren(new Option('-- Pilih nama --', ''), ...d.names.map(n => new Option(n, n)));
+  sel.value = d.names.map(String).includes(picked) ? picked : '';
+
+  const c = d.config;
+  if (!c) return;
+  $('judul').textContent = document.title = c.judul;
+  $('tanggal').textContent = c.tanggal;
+  $('desc').textContent = c.keterangan;
+  aktif = c.aktif;
+  $('btnSave').disabled = !aktif;
+  if (!aktif) msg('Absensi sudah ditutup.');
+
+  const lama = jawaban();
+  fields = c.fields;
+  $('extra').replaceChildren(...fields.flatMap(f => {
+    const label = document.createElement('label');
+    label.textContent = f.label + ' ';
+    label.htmlFor = 'q_' + f.id;
+    if (f.required) label.append(Object.assign(document.createElement('b'), { textContent: '*' }));
+    const el = document.createElement(f.type === 'select' ? 'select' : f.type === 'textarea' ? 'textarea' : 'input');
+    el.id = 'q_' + f.id;
+    if (f.type === 'select') el.replaceChildren(new Option('-- Pilih --', ''), ...f.options.map(o => new Option(o, o)));
+    if (f.type === 'number') { el.type = 'number'; el.inputMode = 'decimal'; }
+    if (lama[f.id]) el.value = lama[f.id];
+    return [label, el];
+  }));
 }
-try { const c = JSON.parse(localStorage.getItem('names')); if (c && c.length) showNames(c); } catch {}
-fetch(API_URL).then(r => r.json()).then(d => {
-  showNames(d.names);
-  try { localStorage.setItem('names', JSON.stringify(d.names)); } catch {}
-}).catch(() => { if (!namesShown) $('nama').innerHTML = '<option value="">Gagal memuat nama</option>'; });
+function jawaban() {
+  return Object.fromEntries(fields.map(f => [f.id, $('q_' + f.id).value.trim()]));
+}
+function muatForm() {
+  return fetch(API_URL).then(r => r.json()).then(d => {
+    showForm(d);
+    try { localStorage.setItem('form', JSON.stringify(d)); } catch {}
+  });
+}
+try { const c = JSON.parse(localStorage.getItem('form')); if (c) showForm(c); } catch {}
+muatForm().catch(() => { if (!shown) $('nama').innerHTML = '<option value="">Gagal memuat nama</option>'; });
 
 // Deteksi file dibuka langsung dari HP (content://, file://) -> GPS & data tidak akan jalan
 if (!/^https:$/.test(location.protocol) && !['localhost', '127.0.0.1'].includes(location.hostname)) {
@@ -286,7 +322,8 @@ $('file').onchange = async e => {
     resetFoto();
     msg('Gagal: aktifkan izin kamera & lokasi (GPS), lalu coba lagi.');
   }
-  $('btnSave').disabled = $('btnCam').disabled = false;
+  $('btnCam').disabled = false;
+  $('btnSave').disabled = !aktif;
   e.target.value = '';
 };
 
@@ -304,7 +341,10 @@ $('mOk').onclick = () => { $('modal').hidden = true; };
 $('btnSave').onclick = async () => {
   const nama = $('nama').value;
   if (!nama) return msg('Nama wajib dipilih.');
+  const kosong = fields.find(f => f.required && !$('q_' + f.id).value.trim());
+  if (kosong) return msg(kosong.label + ' wajib diisi.');
   if (!fotoData) return msg('Foto bukti wajib diambil.');
+  const extra = jawaban();
   $('btnSave').disabled = true; msg('');
   popup('kirim', 'Mengirim...', 'Mohon tunggu, jangan tutup halaman ini.');
   try {
@@ -314,17 +354,18 @@ $('btnSave').onclick = async () => {
     const r = await fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // hindari preflight CORS
-      body: JSON.stringify({ nama, foto: fotoData, alamat, maps })
+      body: JSON.stringify({ nama, foto: fotoData, alamat, maps, extra })
     });
     const d = await r.json();
     if (!d.ok) throw new Error(d.error);
     popup('sukses', 'Berhasil Terkirim!', `${nama}\n${foto.waktu}`);
-    resetFoto(); $('nama').value = ''; msg('✅ Berhasil terkirim.', true);
+    resetFoto(); $('nama').value = ''; fields.forEach(f => { $('q_' + f.id).value = ''; }); msg('✅ Berhasil terkirim.', true);
   } catch (err) {
     $('modal').hidden = true;
     msg('Gagal mengirim: ' + err.message);
+    muatForm().catch(() => {});
   }
-  $('btnSave').disabled = false;
+  $('btnSave').disabled = !aktif;
 };
 </script>
 </body>
