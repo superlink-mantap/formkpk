@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Absensi Kejurnas Karate-DO Gojukai Seri 1 - 28 November 2026</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#f3f6fc;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1f2a44;padding:16px}
+  .card{max-width:480px;margin:0 auto;background:#fff;border-radius:24px;padding:22px;box-shadow:0 4px 18px rgba(30,60,120,.08)}
+  h1{font-size:17px;line-height:1.4;margin:0 0 18px}
+  label{display:block;font-weight:600;margin:16px 0 8px}
+  label b{color:#d62828}
+  select{width:100%;padding:14px;font-size:16px;border:1px solid #d5dcec;border-radius:16px;background:#fff}
+  .preview{height:190px;border:2px dashed #c3cde4;border-radius:16px;background:#f3f6fc;display:flex;align-items:center;justify-content:center;color:#6b768f;overflow:hidden}
+  .preview img{width:100%;height:100%;object-fit:contain}
+  .btn-cam{margin-top:14px;background:#e6edfb;color:#0b4fb3;border:0;font-weight:700;font-size:14px;padding:11px 8px;border-radius:12px;white-space:nowrap}
+  .btns{display:flex;gap:8px;margin-top:12px}
+  .btns .btn-cam{flex:1;margin-top:0}
+  .note{color:#6b768f;font-size:14px;margin:10px 0 0}
+  .row{display:flex;justify-content:flex-end;margin-top:22px}
+  .btn-save{background:#2f7be5;color:#fff;border:0;font-weight:700;font-size:17px;padding:14px 28px;border-radius:16px;box-shadow:0 6px 14px rgba(47,123,229,.35)}
+  button:disabled{opacity:.6}
+  #msg{margin-top:14px;font-size:14px}
+  .ok{color:#1b8a3a}.err{color:#d62828}
+  @media(max-width:480px){
+    body{padding:10px}
+    .card{padding:16px;border-radius:20px}
+    h1{font-size:15px;margin-bottom:12px}
+    label{font-size:14px;margin:12px 0 6px}
+    select{font-size:14px;padding:11px;border-radius:12px}
+    .preview{height:150px;font-size:14px;border-radius:12px}
+    .note{font-size:12px;margin-top:8px}
+    .btn-save{font-size:15px;padding:11px 24px;border-radius:14px}
+    .row{margin-top:16px}
+  }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Absensi Kegiatan Kejuaraan Nasional Karate-DO Gojukai Seri 1 Piala Kajati Jawa Timur Tahun 2026 <span style="display:block;margin-top:6px;font-size:14px;font-weight:600;color:#2f7be5">(Sabtu, 28 November 2026)</span></h1>
+
+  <label>Nama <b>*</b></label>
+  <select id="nama"><option value="">Memuat daftar nama...</option></select>
+
+  <label>Foto bukti <b>*</b></label>
+  <div class="preview" id="preview">Belum ada foto</div>
+  <input type="file" id="file" accept="image/*" capture="environment" hidden>
+  <div class="btns">
+    <button type="button" class="btn-cam" id="btnLoc">📍 Izinkan Lokasi</button>
+    <button type="button" class="btn-cam" id="btnCam">📷 Ambil Foto</button>
+  </div>
+  <p class="note" id="locStatus">Lokasi belum diizinkan.</p>
+  <p class="note">Foto wajib diambil langsung dari kamera dan otomatis diberi cap lokasi, tanggal, dan waktu.</p>
+
+  <div class="row"><button type="button" class="btn-save" id="btnSave">Kirim</button></div>
+  <div id="msg"></div>
+</div>
+
+<script>
+// ====== ISI URL WEB APP APPS SCRIPT (hasil Deploy, berakhiran /exec) ======
+const API_URL = 'https://script.google.com/macros/s/AKfycbxKGz3zArOrD6kDIlEGrN4wSroBNQy1R7hUXaetTr1-r3nQdSVGcy5qPuuAEf2h6TkX/exec';
+
+const $ = id => document.getElementById(id);
+let fotoData = null, alamat = '', maps = '';
+
+function msg(t, ok) { $('msg').textContent = t; $('msg').className = ok ? 'ok' : 'err'; }
+
+// Muat nama dari spreadsheet
+fetch(API_URL).then(r => r.json()).then(d => {
+  $('nama').innerHTML = '<option value="">-- Pilih nama --</option>' +
+    d.names.map(n => `<option>${n}</option>`).join('');
+}).catch(() => { $('nama').innerHTML = '<option value="">Gagal memuat nama</option>'; });
+
+// Deteksi file dibuka langsung dari HP (content://, file://) -> GPS & data tidak akan jalan
+if (!/^https:$/.test(location.protocol) && !['localhost', '127.0.0.1'].includes(location.hostname)) {
+  document.addEventListener('DOMContentLoaded', () => {
+    const w = document.createElement('div');
+    w.style.cssText = 'background:#fff4e5;color:#8a4b00;border-radius:12px;padding:12px;margin-bottom:16px;font-size:14px';
+    w.textContent = '⚠️ Halaman ini dibuka langsung dari file, bukan lewat link https. Lokasi, kamera, dan daftar nama tidak akan berfungsi. Upload dulu ke hosting (Vercel/GitHub Pages) lalu buka link-nya.';
+    document.querySelector('.card').prepend(w);
+  });
+}
+
+let locOK = false;
+function setLoc(ok, text) {
+  locOK = ok;
+  $('locStatus').textContent = text;
+  $('locStatus').style.color = ok ? '#1b8a3a' : '#d62828';
+  $('btnLoc').textContent = ok ? '✅ Lokasi Aktif' : '📍 Izinkan Lokasi';
+}
+
+$('btnLoc').onclick = async () => {
+  $('btnLoc').disabled = true;
+  $('locStatus').style.color = '#6b768f';
+  $('locStatus').textContent = 'Meminta izin lokasi...';
+  try {
+    const p = await getPos();
+    setLoc(true, `Lokasi aktif (akurasi ±${Math.round(p.coords.accuracy)} m).`);
+  } catch (err) {
+    setLoc(false, err && err.code === 1
+      ? 'Izin ditolak. Aktifkan lokasi untuk situs ini di pengaturan browser/HP, lalu tekan tombol lagi.'
+      : 'Lokasi tidak terdeteksi. Pastikan GPS menyala, lalu coba lagi.');
+  }
+  $('btnLoc').disabled = false;
+};
+
+// Cek status izin saat halaman dibuka (jika browser mendukung)
+if (navigator.permissions) {
+  navigator.permissions.query({ name: 'geolocation' }).then(s => {
+    if (s.state === 'granted') setLoc(true, 'Izin lokasi sudah diberikan.');
+    s.onchange = () => { if (s.state === 'granted') setLoc(true, 'Izin lokasi sudah diberikan.'); };
+  }).catch(() => {});
+}
+
+$('btnCam').onclick = () => {
+  if (!locOK) return msg('Tekan "Izinkan Lokasi" terlebih dahulu.');
+  msg('');
+  $('file').click();
+};
+
+function getPos() {
+  return new Promise((res, rej) =>
+    navigator.geolocation
+      ? navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 15000 })
+      : rej(new Error('GPS tidak didukung')));
+}
+
+async function getAlamat(lat, lon) {
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 5000);
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&accept-language=id`, { signal: ctl.signal });
+    return (await r.json()).display_name || '';
+  } catch { return ''; }
+}
+
+function loadImg(file) {
+  return new Promise(res => { const i = new Image(); i.onload = () => res(i); i.src = URL.createObjectURL(file); });
+}
+
+function wrap(ctx, text, maxW) {
+  const words = text.split(' '), lines = []; let line = '';
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $('preview').textContent = 'Memproses foto & lokasi...'; msg('');
+  try {
+    const pos = await getPos();
+    const lat = pos.coords.latitude.toFixed(6), lon = pos.coords.longitude.toFixed(6);
+    maps = `https://maps.google.com/?q=${lat},${lon}`;
+    alamat = await getAlamat(lat, lon);
+
+    const img = await loadImg(f);
+    const s = Math.min(1, 1280 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = img.width * s; c.height = img.height * s;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+
+    const now = new Date();
+    const tgl = now.toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+    const jam = now.toLocaleTimeString('id-ID', { hour12: false }).replace(/\./g, ':') + ' WIB';
+    const fs = Math.max(14, Math.round(c.width / 34));
+    ctx.font = `bold ${fs}px sans-serif`;
+    const lines = [
+      `${tgl}, ${jam}`,
+      `Lat ${lat}, Long ${lon}`,
+      ...wrap(ctx, alamat, c.width - fs * 2),
+      $('nama').value ? 'Nama: ' + $('nama').value : '',
+      'Kejurnas Karate-Do Gojukai Seri 1 - Piala Kajati Jatim 2026'
+    ].filter(Boolean);
+    const h = lines.length * fs * 1.3 + fs;
+    ctx.fillStyle = 'rgba(0,0,0,.6)';
+    ctx.fillRect(0, c.height - h, c.width, h);
+    ctx.fillStyle = '#fff'; ctx.textBaseline = 'top';
+    lines.forEach((t, i) => ctx.fillText(t, fs, c.height - h + fs / 2 + i * fs * 1.3));
+
+    fotoData = c.toDataURL('image/jpeg', 0.8);
+    $('preview').innerHTML = `<img src="${fotoData}">`;
+  } catch (err) {
+    fotoData = null;
+    $('preview').textContent = 'Belum ada foto';
+    msg('Gagal: aktifkan izin kamera & lokasi (GPS), lalu coba lagi.');
+  }
+  e.target.value = '';
+};
+
+$('btnSave').onclick = async () => {
+  if (!$('nama').value) return msg('Nama wajib dipilih.');
+  if (!fotoData) return msg('Foto bukti wajib diambil.');
+  $('btnSave').disabled = true; msg('Mengirim...', true);
+  try {
+    const r = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // hindari preflight CORS
+      body: JSON.stringify({ nama: $('nama').value, foto: fotoData, alamat, maps })
+    });
+    const d = await r.json();
+    if (!d.ok) throw new Error(d.error);
+    msg('✅ Berhasil terkirim.', true);
+    fotoData = null; $('nama').value = ''; $('preview').textContent = 'Belum ada foto';
+  } catch (err) { msg('Gagal mengirim: ' + err.message); }
+  $('btnSave').disabled = false;
+};
+</script>
+</body>
+</html>
